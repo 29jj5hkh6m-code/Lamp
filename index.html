@@ -50,12 +50,32 @@ $('connect').onclick = async () => {
   }
 };
 
+// Wait to hear the lamp's signal before connecting, where the browser allows it
+async function listen(d) {
+  if (!d.watchAdvertisements) return 'not supported';
+  const stop = new AbortController();
+  let timer;
+  try {
+    const heard = new Promise(done => {
+      d.addEventListener('advertisementreceived', () => done('heard'), { once: true, signal: stop.signal });
+      timer = setTimeout(() => done('not heard'), 6000);
+    });
+    d.watchAdvertisements({ signal: stop.signal }).catch(() => {});
+    return await heard;
+  } catch (e) {
+    return 'failed ' + reason(e);
+  } finally {
+    clearTimeout(timer);
+    stop.abort();
+  }
+}
+
 async function reconnect() {
   let id;
   try { id = localStorage.getItem('lamp'); } catch {}
   if (!id || !navigator.bluetooth) return;
   if (!navigator.bluetooth.getDevices) return say('Auto-connect is not supported here. Tap Connect.');
-  let step, error;
+  let step, error, listened;
   for (let n = 1; n <= 5 && !tapped; n++) {
     await new Promise(r => setTimeout(r, 1500));
     if (tapped) return;
@@ -63,6 +83,10 @@ async function reconnect() {
       step = 'finding';
       const last = (await navigator.bluetooth.getDevices()).find(d => d.id === id);
       if (!last) throw new Error('lamp not listed');
+      if (tapped) return;
+      step = 'listening';
+      say('Looking for ' + last.name + ' (try ' + n + ' of 5)...');
+      listened = await listen(last);
       if (tapped) return;
       step = 'connecting';
       say('Reconnecting to ' + last.name + ' (try ' + n + ' of 5)...');
@@ -72,7 +96,7 @@ async function reconnect() {
       error = reason(e);
     }
   }
-  if (!tapped) say('Could not reconnect (' + step + ': ' + error + '). Tap Connect.');
+  if (!tapped) say('Could not reconnect (' + step + ': ' + error + ', signal: ' + listened + '). Tap Connect.');
 }
 
 function send(bytes) {
