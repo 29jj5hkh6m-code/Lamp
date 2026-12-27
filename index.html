@@ -22,24 +22,48 @@ const $ = id => document.getElementById(id);
 const say = t => $('status').textContent = t;
 let device, ch, queue = Promise.resolve();
 
+async function connect(d) {
+  device = d;
+  d.ongattserverdisconnected = () => { if (d === device) { ch = null; say('Disconnected'); } };
+  const server = await d.gatt.connect();
+  const service = await server.getPrimaryService('0000fff0-0000-1000-8000-00805f9b34fb');
+  const found = await service.getCharacteristic('0000fff3-0000-1000-8000-00805f9b34fb');
+  if (d !== device) return;
+  ch = found;
+  say('Connected to ' + d.name);
+  try { localStorage.setItem('lamp', d.id); } catch {}
+  if (saved()) send([0x7e,0x00,0x01,Number(saved()),0x00,0x00,0x00,0x00,0xef]);
+}
+
+const reason = e => e?.message || e?.name || JSON.stringify(e) || String(e);
+
 $('connect').onclick = async () => {
   if (!navigator.bluetooth) return say('This browser has no Web Bluetooth.');
   try {
-    device = await navigator.bluetooth.requestDevice({
+    await connect(await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: ['0000fff0-0000-1000-8000-00805f9b34fb']
-    });
-    device.addEventListener('gattserverdisconnected', () => { ch = null; say('Disconnected'); });
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService('0000fff0-0000-1000-8000-00805f9b34fb');
-    ch = await service.getCharacteristic('0000fff3-0000-1000-8000-00805f9b34fb');
-    say('Connected to ' + device.name);
+    }));
   } catch (e) {
-    const on = await navigator.bluetooth.getAvailability?.().catch(() => 'unknown');
-    say('Could not connect to ' + (device?.name || 'lamp') + ': ' + (e?.message || e?.name || JSON.stringify(e) || String(e))
-      + '\nBluetooth available: ' + on);
+    say('Could not connect: ' + reason(e));
   }
 };
+
+async function reconnect() {
+  let id;
+  try { id = localStorage.getItem('lamp'); } catch {}
+  if (!id || !navigator.bluetooth) return;
+  if (!navigator.bluetooth.getDevices) return say('Auto-connect is not supported here. Tap Connect.');
+  try {
+    const last = (await navigator.bluetooth.getDevices()).find(d => d.id === id);
+    if (device) return;
+    if (!last) return say('Last lamp not offered by the browser. Tap Connect.');
+    say('Reconnecting to ' + last.name + '...');
+    await connect(last);
+  } catch (e) {
+    if (!ch) say('Could not reconnect: ' + reason(e) + '. Tap Connect.');
+  }
+}
 
 function send(bytes) {
   if (!ch) return say('Connect first');
@@ -52,7 +76,13 @@ function send(bytes) {
 
 $('on').onclick  = () => send([0x7e,0x00,0x04,0xf0,0x00,0x01,0xff,0x00,0xef]);
 $('off').onclick = () => send([0x7e,0x00,0x04,0x00,0x00,0x00,0xff,0x00,0xef]);
-$('bright').onchange = e => send([0x7e,0x00,0x01,Number(e.target.value),0x00,0x00,0x00,0x00,0xef]);
+function saved() { try { return localStorage.getItem('bright'); } catch { return null; } }
+if (saved()) $('bright').value = saved();
+$('bright').onchange = e => {
+  try { localStorage.setItem('bright', e.target.value); } catch {}
+  send([0x7e,0x00,0x01,Number(e.target.value),0x00,0x00,0x00,0x00,0xef]);
+};
+reconnect();
 </script>
 </body>
 </html>
