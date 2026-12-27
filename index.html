@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="en">
 <head>
@@ -37,7 +36,9 @@ $('connect').onclick = async () => {
     ch = await service.getCharacteristic(0xfff3);
     say('Connected to ' + device.name);
   } catch (e) {
-    say('Could not connect to ' + (device?.name || 'lamp') + ': ' + e.message);
+    const on = await navigator.bluetooth.getAvailability?.().catch(() => 'unknown');
+    say('Could not connect to ' + (device?.name || 'lamp') + ': ' + (e?.message || e?.name || JSON.stringify(e) || String(e))
+      + '\nBluetooth available: ' + on);
   }
 };
 
