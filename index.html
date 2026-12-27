@@ -20,7 +20,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const say = t => $('status').textContent = t;
-let device, ch, queue = Promise.resolve();
+let device, ch, tapped = false, queue = Promise.resolve();
 
 async function connect(d) {
   device = d;
@@ -38,6 +38,7 @@ async function connect(d) {
 const reason = e => e?.message || e?.name || JSON.stringify(e) || String(e);
 
 $('connect').onclick = async () => {
+  tapped = true;
   if (!navigator.bluetooth) return say('This browser has no Web Bluetooth.');
   try {
     await connect(await navigator.bluetooth.requestDevice({
@@ -54,15 +55,24 @@ async function reconnect() {
   try { id = localStorage.getItem('lamp'); } catch {}
   if (!id || !navigator.bluetooth) return;
   if (!navigator.bluetooth.getDevices) return say('Auto-connect is not supported here. Tap Connect.');
-  try {
-    const last = (await navigator.bluetooth.getDevices()).find(d => d.id === id);
-    if (device) return;
-    if (!last) return say('Last lamp not offered by the browser. Tap Connect.');
-    say('Reconnecting to ' + last.name + '...');
-    await connect(last);
-  } catch (e) {
-    if (!ch) say('Could not reconnect: ' + reason(e) + '. Tap Connect.');
+  let step, error;
+  for (let n = 1; n <= 5 && !tapped; n++) {
+    await new Promise(r => setTimeout(r, 1500));
+    if (tapped) return;
+    try {
+      step = 'finding';
+      const last = (await navigator.bluetooth.getDevices()).find(d => d.id === id);
+      if (!last) throw new Error('lamp not listed');
+      if (tapped) return;
+      step = 'connecting';
+      say('Reconnecting to ' + last.name + ' (try ' + n + ' of 5)...');
+      await connect(last);
+      return;
+    } catch (e) {
+      error = reason(e);
+    }
   }
+  if (!tapped) say('Could not reconnect (' + step + ': ' + error + '). Tap Connect.');
 }
 
 function send(bytes) {
